@@ -257,7 +257,7 @@ jobs:
           if b"QMP" not in stream.readline():
               raise SystemExit("QMP greeting was not received")
           def command(obj):
-              stream.write((json.dumps(obj) + "\\r\\n").encode())
+              stream.write((json.dumps(obj) + "\r\n").encode())
               while True:
                   line = stream.readline()
                   if not line:
