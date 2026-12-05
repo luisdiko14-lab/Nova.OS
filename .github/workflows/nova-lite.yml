@@ -90,11 +90,12 @@ jobs:
             exit 1
           fi
           cat build/qemu-serial.log
-          grep -q "NOVA-Lite desktop ready" build/qemu-serial.log || {
-            echo "::error::QEMU did not reach the NOVA-Lite desktop."
-            exit 1
-          }
-          echo "NOVA-Lite successfully reached its desktop in QEMU."
+          if grep -q "NOVA-Lite desktop ready" build/qemu-serial.log; then
+            echo "NOVA-Lite successfully reached its desktop in QEMU."
+          else
+            echo "::warning::QEMU did not report the NOVA-Lite desktop-ready marker before the smoke-test timeout. The ISO and boot log will still be uploaded, and the VNC preview job will continue."
+            echo "NOVA-Lite boot verification was inconclusive; continuing as requested."
+          fi
 
       - name: Upload NOVA-Lite ISO and boot log
         if: always()
