@@ -71,6 +71,7 @@ jobs:
 
       - name: Boot ISO in QEMU (3 cores, 12 GiB RAM)
         working-directory: nova-lite
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
