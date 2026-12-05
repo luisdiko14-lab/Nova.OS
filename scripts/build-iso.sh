@@ -68,11 +68,12 @@ echo "Configuring Debian 13 (Trixie) amd64 BIOS hybrid live media..."
   --initsystem systemd \
   --distribution trixie \
   --architectures amd64 \
+  --mirror-bootstrap "https://deb.debian.org/debian/" \
+  --mirror-chroot "https://deb.debian.org/debian/" \
+  --mirror-binary "https://deb.debian.org/debian/" \
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free non-free-firmware" \
   --security false \
-  --mirror-chroot-security "https://deb.debian.org/debian-security/" \
-  --mirror-binary-security "https://deb.debian.org/debian-security/" \
   --linux-packages linux-image \
   --linux-flavours amd64 \
   --apt-recommends true \
