@@ -48,9 +48,14 @@ BOOTLOADER_DIR="$ROOT_DIR/config/bootloaders/isolinux"
 mkdir -p "$BOOTLOADER_DIR"
 # Keep NOVA's tracked menu files, and fill in unmodified stock files from live-build.
 cp -an "$BOOTLOADER_TEMPLATES/." "$BOOTLOADER_DIR/"
+# Store real files in the live-build overlay. Symlinks are not safe here:
+# live-build copies this directory into /root/isolinux and later expects
+# regular bootloader binaries at those exact paths.
 rm -f "$BOOTLOADER_DIR/isolinux.bin" "$BOOTLOADER_DIR/vesamenu.c32"
-ln -s /usr/lib/ISOLINUX/isolinux.bin "$BOOTLOADER_DIR/isolinux.bin"
-ln -s /usr/lib/syslinux/modules/bios/vesamenu.c32 "$BOOTLOADER_DIR/vesamenu.c32"
+install -m 0644 /usr/lib/ISOLINUX/isolinux.bin "$BOOTLOADER_DIR/isolinux.bin"
+install -m 0644 /usr/lib/syslinux/modules/bios/vesamenu.c32 "$BOOTLOADER_DIR/vesamenu.c32"
+test -s "$BOOTLOADER_DIR/isolinux.bin"
+test -s "$BOOTLOADER_DIR/vesamenu.c32"
 test -s "$BOOTLOADER_DIR/bootlogo" || {
   echo "::error::Missing empty Debian-mode Syslinux bootlogo archive."
   exit 1
