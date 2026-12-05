@@ -25,9 +25,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - name: Checkout NOVA OS
+      - name: Checkout NOVA OS tag/ref
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Select and validate release tag
@@ -116,7 +117,7 @@ jobs:
           - LUKS2 installation wizard and production recovery tooling.
           - Finished NOVA Store, Settings, Browser UI and first-boot wizard.
 
-          Verify the download with `sha256sum -c SHA256SUMS`.
+          Verify the download using sha256sum -c SHA256SUMS.
           EOF
           echo "SHA-256:"
           cat dist/SHA256SUMS
