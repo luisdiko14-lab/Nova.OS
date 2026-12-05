@@ -29,7 +29,7 @@ concurrency:
 jobs:
   build-and-boot:
     name: Build ISO and verify QEMU boot
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Fetch NOVA-Lite source (SHA-256 Git repository)
@@ -80,7 +80,7 @@ jobs:
           # This is a diagnostic smoke test, not a gate. A timeout, missing
           # desktop marker, or QEMU exit must never fail the build job.
           set +e
-          timeout --signal=TERM 35s qemu-system-x86_64 \
+          timeout --signal=TERM 5s qemu-system-x86_64 \
             -machine pc,accel=tcg -cpu max -smp 3 -m 12G \
             -cdrom build/nova-lite.iso -boot order=d \
             -display none -serial file:build/qemu-serial.log -monitor none \
@@ -125,7 +125,7 @@ jobs:
   vnc-preview:
     name: Launch NOVA-Lite VNC + Cloudflare preview
     needs: build-and-boot
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 270
     steps:
       - name: Download verified NOVA-Lite ISO
