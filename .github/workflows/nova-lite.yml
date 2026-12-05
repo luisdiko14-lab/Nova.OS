@@ -168,8 +168,12 @@ jobs:
             -no-reboot -no-shutdown \
             >/tmp/nova-lite-qemu.log 2>&1 &
           QEMU_PID=$!
+          TUNNEL_PID=""
+          WEBSOCKIFY_PID=""
           cleanup() {
-            kill "$TUNNEL_PID" "$WEBSOCKIFY_PID" "$QEMU_PID" 2>/dev/null || true
+            [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
+            [[ -z "$WEBSOCKIFY_PID" ]] || kill "$WEBSOCKIFY_PID" 2>/dev/null || true
+            kill "$QEMU_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
 
