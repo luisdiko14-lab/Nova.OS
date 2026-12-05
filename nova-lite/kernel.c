@@ -111,18 +111,63 @@ static void desktop(void) {
     at(24,14,ATTR(WHITE,BLUE),"|  [N]  Notepad         |");
     at(24,15,ATTR(WHITE,BLUE),"|  [ESC] Quick Menu     |");
     at(24,16,ATTR(WHITE,BLUE),"|  [R]   Restart        |");
-    at(24,17,ATTR(WHITE,BLUE),"+----------------------+");
+    at(24,18,ATTR(WHITE,BLUE),"+----------------------+");
     bar(24,ATTR(WHITE,DARK));
-    at(2,24,ATTR(WHITE,DARK),"NOVA-Lite  |  N: Notepad   ESC: Quick Menu   R: Restart");
+    at(2,24,ATTR(WHITE,DARK),"N: Notepad  T: Terminal  ESC: Quick Menu  R: Restart");
 }
 static void quick_menu(void) {
     at(24,7,ATTR(WHITE,DARK),"+------------------------------+");
     at(24,8,ATTR(WHITE,DARK),"|          QUICK MENU          |");
     at(24,9,ATTR(WHITE,DARK),"+------------------------------+");
     at(24,11,ATTR(CYAN,DARK),"  N   Open Notepad");
-    at(24,12,ATTR(CYAN,DARK),"  D   Return to Desktop");
-    at(24,13,ATTR(RED,DARK),"  R   Restart NOVA-Lite");
-    at(24,15,ATTR(GRAY,DARK),"  ESC Close menu");
+    at(24,12,ATTR(CYAN,DARK),"  T   Open Terminal");
+    at(24,13,ATTR(CYAN,DARK),"  D   Return to Desktop");
+    at(24,14,ATTR(RED,DARK),"  R   Restart NOVA-Lite");
+    at(24,16,ATTR(GRAY,DARK),"  ESC Close menu");
+}
+static int same(const char *a, const char *b) {
+    while (*a && *b && *a == *b) { a++; b++; }
+    return *a == 0 && *b == 0;
+}
+static void terminal(void) {
+    char line[64];
+    unsigned len=0, row=4;
+    clear(ATTR(GRAY,DARK));
+    bar(0,ATTR(WHITE,BLUE));
+    at(2,0,ATTR(WHITE,BLUE),"NOVA Terminal");
+    at(61,0,ATTR(GRAY,BLUE),"ESC: Desktop");
+    at(2,2,ATTR(GREEN,DARK),"NOVA-Lite Shell 1.0");
+    at(2,3,ATTR(GRAY,DARK),"Type help for commands.");
+    for (;;) {
+        at(2,row,ATTR(CYAN,DARK),"nova>");
+        for (unsigned i=0;i<64;i++) at(8+i,row,ATTR(WHITE,DARK)," ");
+        for (unsigned i=0;i<len;i++) { char s[2]={line[i],0}; at(8+i,row,ATTR(WHITE,DARK),s); }
+        int k=key();
+        if(k<0) { __asm__ volatile("pause"); continue; }
+        if(k==27) return;
+        if(k=='\b') { if(len) len--; continue; }
+        if(k=='\n') {
+            line[len]=0;
+            row++;
+            if(same(line,"help")) {
+                at(2,row++,ATTR(WHITE,DARK),"help  about  clear  desktop  notepad  reboot");
+            } else if(same(line,"about")) {
+                at(2,row++,ATTR(WHITE,DARK),"NOVA-Lite is a tiny standalone x86 OS demo.");
+                at(2,row++,ATTR(WHITE,DARK),"No Linux or Debian backend is running.");
+            } else if(same(line,"clear")) {
+                clear(ATTR(GRAY,DARK)); bar(0,ATTR(WHITE,BLUE));
+                at(2,0,ATTR(WHITE,BLUE),"NOVA Terminal");
+                row=2;
+            } else if(same(line,"desktop")) return;
+            else if(same(line,"notepad")) { notepad(); return; }
+            else if(same(line,"reboot")) reboot();
+            else if(len) at(2,row++,ATTR(RED,DARK),"Unknown command. Type help.");
+            len=0;
+            if(row>21) { at(2,23,ATTR(GRAY,DARK),"Press ESC to return to desktop."); }
+            continue;
+        }
+        if(k>=32 && k<=126 && len<sizeof(line)-1) line[len++]=(char)k;
+    }
 }
 static void notepad(void) {
     clear(ATTR(WHITE,DARK));
@@ -261,12 +306,14 @@ void kernel_main(uint32_t magic, uint32_t mbi) {
         }
         if(c<0) { __asm__ volatile("pause"); continue; }
         if(c=='n'||c=='N') { notepad(); desktop(); }
+        else if(c=='t'||c=='T') { terminal(); desktop(); }
         else if(c==27) {
             quick_menu();
             for(;;) {
                 int m=key(); if(m<0){__asm__ volatile("pause");continue;}
                 if(m==27||m=='d'||m=='D') { desktop(); break; }
                 if(m=='n'||m=='N') { notepad(); desktop(); break; }
+                if(m=='t'||m=='T') { terminal(); desktop(); break; }
                 if(m=='r'||m=='R') reboot();
             }
         } else if(c=='r'||c=='R') reboot();
