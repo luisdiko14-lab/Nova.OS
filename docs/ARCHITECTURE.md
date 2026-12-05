@@ -23,7 +23,8 @@ This document records the approved product architecture. It is a target design; 
 - UEFI and legacy BIOS boot support.
 - Secure Boot enabled by default on supported UEFI installations.
 - UEFI boot chain target: trusted shim, signed GRUB, signed kernel, systemd.
-- Legacy BIOS uses GRUB and does not provide Secure Boot.
+- The installed-system target uses GRUB for UEFI and legacy BIOS; legacy BIOS does not provide Secure Boot.
+- The current live-preview alpha uses Syslinux/ISOLINUX for legacy-BIOS boot only. UEFI boot is not yet implemented or tested.
 - Production signing, key enrollment, and third-party module handling must be completed and tested before Secure Boot can be advertised as production-ready.
 
 ## Encryption and installation
