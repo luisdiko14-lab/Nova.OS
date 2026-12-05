@@ -8,7 +8,7 @@ NOVA OS is an original Debian-based desktop operating system project. Its founda
 
 ## Current first milestone
 
-- Debian 13.8 Trixie amd64 live image.
+- Debian 13 Trixie amd64 live image with current stable, updates and the correct Trixie security suite.
 - Custom NOVA Qt/QML desktop prototype.
 - KWin Wayland session.
 - Chromium browser, Thunar file manager, and terminal launcher.
@@ -69,6 +69,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 - LUKS2 passphrase encryption is an architecture decision, not yet an installer feature.
 - The preview desktop is an early shell prototype. Some panels and applications are placeholders.
 - QEMU acceleration depends on runner support; TCG fallback is slower.
+- The live preview uses temporary session auto-login and should not be installed to a personal computer.
 - The preview VM is disposable and does not persist its disk between workflow runs.
 
 ## License
