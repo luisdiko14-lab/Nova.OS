@@ -107,11 +107,12 @@ static void desktop(void) {
     at(66,0,ATTR(GRAY,DARK),"x86_64 DEMO");
     center(7,ATTR(WHITE,BLUE),"Welcome to NOVA-Lite");
     center(9,ATTR(CYAN,BLUE),"Simple. Fast. Yours.");
-    at(24,13,ATTR(WHITE,BLUE),"+----------------------+");
-    at(24,14,ATTR(WHITE,BLUE),"|  [N]  Notepad         |");
+    at(24,12,ATTR(WHITE,BLUE),"+----------------------+");
+    at(24,13,ATTR(WHITE,BLUE),"|  [N]  Notepad         |");
+    at(24,14,ATTR(WHITE,BLUE),"|  [T]  Terminal        |");
     at(24,15,ATTR(WHITE,BLUE),"|  [ESC] Quick Menu     |");
-    at(24,16,ATTR(WHITE,BLUE),"|  [R]   Restart        |");
-    at(24,18,ATTR(WHITE,BLUE),"+----------------------+");
+    at(24,16,ATTR(WHITE,BLUE),"|  [R]  Restart         |");
+    at(24,17,ATTR(WHITE,BLUE),"+----------------------+");
     bar(24,ATTR(WHITE,DARK));
     at(2,24,ATTR(WHITE,DARK),"N: Notepad  T: Terminal  ESC: Quick Menu  R: Restart");
 }
