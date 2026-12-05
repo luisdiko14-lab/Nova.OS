@@ -31,8 +31,8 @@ on:
         description: Preview session duration
         type: choice
         required: true
-        default: "60"
-        options: ["30", "60", "120", "240"]
+        default: "240"
+        options: ["60", "120", "240"]
 
 permissions:
   contents: read
@@ -114,7 +114,6 @@ jobs:
 
   cloud-vm-preview:
     name: QEMU + noVNC + Cloudflare preview
-    if: github.event_name == 'workflow_dispatch'
     needs: build-iso
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -143,10 +142,9 @@ jobs:
           RESERVED_RAM_MB=2048
           MAX_GUEST_RAM_MB=$((TOTAL_RAM_MB-RESERVED_RAM_MB))
           echo "Runner RAM: $TOTAL_RAM_MB MiB; guest: $RAM_MB MiB; reserved for runner: $RESERVED_RAM_MB MiB"
-          (( RAM_MB <= MAX_GUEST_RAM_MB )) || {
-            echo "::error::Guest RAM exceeds safe runner capacity. This runner has $TOTAL_RAM_MB MiB; after reserving $RESERVED_RAM_MB MiB, the guest limit is $MAX_GUEST_RAM_MB MiB."
-            exit 1
-          }
+          if (( RAM_MB > MAX_GUEST_RAM_MB )); then
+            echo "::warning::Guest RAM ($RAM_MB MiB) exceeds the runner's conservative available-memory estimate ($MAX_GUEST_RAM_MB MiB). QEMU will use demand paging/overcommit; workloads that actually consume more host RAM than available may be terminated by the runner."
+          fi
           if (( CPU_CORES > $(nproc) )); then
             echo "::warning::Guest vCPUs exceed physical runner CPUs; QEMU will overcommit CPU time."
           fi
