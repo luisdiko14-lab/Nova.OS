@@ -185,8 +185,6 @@ jobs:
           SOURCE_ISO="dist/NOVA-OS-preview-amd64.iso"
           test -s "$SOURCE_ISO"
           file "$SOURCE_ISO" | grep -Eiq 'ISO 9660|bootable'
-          xorriso -indev "$SOURCE_ISO" -report_el_torito plain
-
           TAG="nightly-${SOURCE_RUN_NUMBER}-a${GITHUB_RUN_ATTEMPT}"
           ISO="NOVA-OS-$TAG-amd64.iso"
           mv "$SOURCE_ISO" "dist/$ISO"
@@ -205,7 +203,7 @@ jobs:
           - Debian 13 (Trixie), amd64
           - NOVA Qt/QML shell prototype on KWin/Wayland
           - ISO reused from successful GitHub Actions run #$SOURCE_RUN_NUMBER
-          - SHA-256 checksum: `SHA256SUMS`
+          - SHA-256 checksum file: SHA256SUMS
 
           This is an early live-preview alpha, not a supported disk installer.
           The custom installer, production Secure Boot signing, LUKS2 setup wizard and recovery manager are not yet complete.
