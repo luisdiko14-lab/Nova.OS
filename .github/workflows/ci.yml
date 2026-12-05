@@ -19,8 +19,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Checkout NOVA OS
+      - name: Checkout NOVA OS branch/ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Install validation tools
         run: |
