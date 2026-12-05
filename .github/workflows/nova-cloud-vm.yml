@@ -97,7 +97,7 @@ jobs:
             echo ""
             echo "- Base: Debian 13 (Trixie), amd64"
             echo "- Desktop: NOVA Qt/QML prototype on KWin/Wayland"
-            echo "- Artifact: `nova-os-live-iso`"
+            echo '- Artifact: nova-os-live-iso'
             echo "- Note: this is a live-preview alpha, not an installable release yet."
           } >> "$GITHUB_STEP_SUMMARY"
 
