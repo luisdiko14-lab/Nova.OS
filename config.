@@ -1,0 +1,6 @@
+name = Nova OS
+  os distrubution: Ubuntu
+   devices: VM, PC, Tablet
+    enable_secureboot=true
+     if:ram equals <4GB:error:
+    
