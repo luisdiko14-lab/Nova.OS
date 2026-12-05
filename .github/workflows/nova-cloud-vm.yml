@@ -121,7 +121,7 @@ jobs:
       RAM_MB: ${{ inputs.ram_mb || '12288' }}
       CPU_CORES: ${{ inputs.cpu_cores || '2' }}
       DISK_GB: ${{ inputs.disk_gb || '40' }}
-      SESSION_MINUTES: ${{ inputs.session_minutes || '60' }}
+      SESSION_MINUTES: ${{ inputs.session_minutes || '240' }}
       NOVA_PREVIEW_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
     steps:
       - name: Download NOVA ISO
