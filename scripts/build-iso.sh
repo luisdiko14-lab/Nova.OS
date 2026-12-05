@@ -32,6 +32,7 @@ cd "$ROOT_DIR"
 
 echo "Configuring Debian 13 (Trixie) amd64 hybrid live media..."
 "${SUDO[@]}" lb config \
+  --mode debian \
   --distribution trixie \
   --architectures amd64 \
   --binary-images iso-hybrid \
