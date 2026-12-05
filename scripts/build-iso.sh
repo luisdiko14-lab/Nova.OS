@@ -73,7 +73,8 @@ echo "Configuring Debian 13 (Trixie) amd64 BIOS hybrid live media..."
   --security false \
   --mirror-chroot-security "https://deb.debian.org/debian-security/" \
   --mirror-binary-security "https://deb.debian.org/debian-security/" \
-  --linux-packages none \
+  --linux-packages linux-image \
+  --linux-flavours amd64 \
   --apt-recommends true \
   --firmware-binary true \
   --firmware-chroot true \
