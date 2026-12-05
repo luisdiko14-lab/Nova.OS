@@ -8,7 +8,7 @@ A tiny, independent x86 PC operating-system demo built from scratch in freestand
 - Guided NOVA-Lite setup preview: language, region, keyboard, network, disk and local account screens
 - Touch-friendly pointer navigation: taps in noVNC are handled as mouse clicks through the PS/2 mouse interface
 - Minimal desktop
-- Built-in Notepad (type, Enter, Backspace)
+- Built-in Notepad (type, Enter, Backspace; RAM-only notes)\n- Interactive NOVA Terminal with `help`, `about`, `clear`, `desktop`, `notepad`, and `reboot` commands
 - Quick menu (Escape): Notepad, Desktop, Restart
 - Keyboard and pointer-driven interface
 
@@ -16,7 +16,7 @@ A tiny, independent x86 PC operating-system demo built from scratch in freestand
 - QEMU boot test and downloadable ISO
 
 ## Controls
-- **N** — open Notepad
+- **N** — open Notepad\n- **T** — open NOVA Terminal\n- **Terminal commands:** `help`, `about`, `clear`, `desktop`, `notepad`, `reboot`
 - **Esc** — open/close Quick Menu
 - **D** — return to desktop from Quick Menu
 - **R** — restart from Quick Menu
