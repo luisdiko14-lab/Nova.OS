@@ -134,8 +134,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /var/cache/apt/archives
-          key: nova-lite-preview-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-lite.yml') }}
+          key: nova-lite-preview-apt-${{ runner.os }}-v1
           restore-keys: |
+          save-always: true
             nova-lite-preview-apt-${{ runner.os }}-
 
       - name: Install QEMU, noVNC and websockify
@@ -214,7 +215,7 @@ jobs:
 
           TUNNEL_URL=""
           for attempt in $(seq 1 60); do
-            TUNNEL_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\\.trycloudflare\\.com' \
+            TUNNEL_URL="$(grep -Eo 'https://[[:alnum:]-]+[.]trycloudflare[.]com' \\
               /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
             [[ -n "$TUNNEL_URL" ]] && break
             kill -0 "$TUNNEL_PID" 2>/dev/null || {
