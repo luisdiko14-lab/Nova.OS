@@ -14,6 +14,10 @@ on:
         type: choice
         options: ["60", "120", "240"]
         default: "240"
+      preview_password:
+        description: "VNC password (minimum 8 characters; use a unique password)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -144,10 +148,13 @@ jobs:
 
       - name: Start NOVA-Lite in QEMU and publish protected VNC
         env:
-          VNC_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
+          VNC_PASSWORD: ${{ inputs.preview_password || secrets.NOVA_PREVIEW_PASSWORD }}
           PREVIEW_MINUTES: ${{ inputs.preview_minutes || '240' }}
         run: |
           set -euo pipefail
+          if [[ -n "$VNC_PASSWORD" ]]; then
+            echo "::add-mask::$VNC_PASSWORD"
+          fi
           if [[ ${#VNC_PASSWORD} -lt 8 ]]; then
             echo "::error::Set repository Actions secret NOVA_PREVIEW_PASSWORD to at least 8 characters before starting a VNC preview."
             exit 1
