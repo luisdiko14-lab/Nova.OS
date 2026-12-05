@@ -1,0 +1,167 @@
+#include <stdint.h>
+#include <stddef.h>
+
+#define VGA ((volatile uint16_t *)0xB8000)
+#define W 80
+#define H 25
+#define ATTR(f,b) ((uint8_t)(((b) << 4) | (f)))
+#define WHITE 15
+#define CYAN 11
+#define BLUE 1
+#define DARK 0
+#define GRAY 7
+#define GREEN 10
+#define RED 12
+
+static uint8_t color = ATTR(WHITE, DARK);
+static uint16_t cursor = 0;
+static char note[1800];
+static unsigned note_len = 0;
+
+static inline void outb(uint16_t port, uint8_t value) {
+    __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
+}
+static inline uint8_t inb(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static void wait(void) { for (volatile unsigned i=0; i<1800000; ++i) __asm__ volatile("pause"); }
+
+static void serial_init(void) {
+    outb(0x3f9, 0x00); outb(0x3fb, 0x80); outb(0x3f8, 0x01);
+    outb(0x3f9, 0x00); outb(0x3fb, 0x03); outb(0x3fa, 0xc7);
+    outb(0x3fc, 0x0b);
+}
+static void serial_char(char c) {
+    for (unsigned i=0; i<100000 && !(inb(0x3fd)&0x20); ++i) {}
+    outb(0x3f8, (uint8_t)c);
+}
+static void serial(const char *s) { while (*s) serial_char(*s++); }
+
+static void clear(uint8_t attr) {
+    color=attr; cursor=0;
+    for (unsigned i=0;i<W*H;i++) VGA[i]=(uint16_t)(' ' | ((uint16_t)attr<<8));
+}
+static void put(char c) {
+    if (c=='\n') { cursor=((cursor/W)+1)*W; }
+    else if (c=='\r') { cursor=(cursor/W)*W; }
+    else if (c=='\b') { if(cursor%W) cursor--; VGA[cursor]=(uint16_t)(' '|((uint16_t)color<<8)); }
+    else if (cursor < W*H) { VGA[cursor]=(uint16_t)((uint8_t)c|((uint16_t)color<<8)); cursor++; }
+    if(cursor>=W*H) cursor=(H-1)*W;
+}
+static void puts(const char *s) { while(*s) put(*s++); }
+static void at(unsigned x,unsigned y,uint8_t attr,const char *s) {
+    unsigned p=y*W+x;
+    while(*s && p<W*H) { VGA[p]=(uint16_t)((uint8_t)*s++|((uint16_t)attr<<8)); p++; }
+}
+static void center(unsigned y,uint8_t attr,const char *s) {
+    unsigned n=0; while(s[n]) n++;
+    at(n<W?(W-n)/2:0,y,attr,s);
+}
+static void bar(unsigned y,uint8_t attr) {
+    for(unsigned x=0;x<W;x++) VGA[y*W+x]=(uint16_t)(' '|((uint16_t)attr<<8));
+}
+static void reboot(void) {
+    serial("NOVA-Lite: restart requested\r\n");
+    __asm__ volatile("cli");
+    for(unsigned i=0;i<100000;i++) if(!(inb(0x64)&2)) break;
+    outb(0x64,0xfe);
+    for(volatile unsigned i=0;i<1000000;i++) {}
+    __asm__ volatile("int $0x19");
+    for(;;) __asm__ volatile("hlt");
+}
+static const char keymap[128] = {
+    0,27,'1','2','3','4','5','6','7','8','9','0','-','=','\b','\t',
+    'q','w','e','r','t','y','u','i','o','p','[',']','\n',0,'a','s',
+    'd','f','g','h','j','k','l',';','\'','`',0,'\\','z','x','c','v',
+    'b','n','m',',','.','/',0,'*',0,' '
+};
+static int key(void) {
+    if(!(inb(0x64)&1)) return -1;
+    uint8_t sc=inb(0x60);
+    if(sc&0x80) return -1;
+    if(sc<sizeof(keymap)) return keymap[sc];
+    return -1;
+}
+static void wait_key(void) { while(key()<0) __asm__ volatile("pause"); }
+
+static void boot_animation(void) {
+    clear(ATTR(CYAN,DARK));
+    center(5,ATTR(CYAN,DARK),"N O V A - L I T E");
+    center(7,ATTR(WHITE,DARK),"A tiny OS. A fresh start.");
+    center(12,ATTR(GRAY,DARK),"INITIALIZING THE NOVA CORE");
+    for(unsigned p=0;p<=30;p++) {
+        at(24,15,ATTR(GRAY,DARK),"[");
+        for(unsigned i=0;i<30;i++) at(25+i,15,i<p?ATTR(GREEN,DARK):ATTR(GRAY,DARK),i<p?"#":"-");
+        at(55,15,ATTR(GRAY,DARK),"]");
+        wait();
+    }
+    center(18,ATTR(GREEN,DARK),"READY");
+    wait();
+}
+static void desktop(void) {
+    clear(ATTR(WHITE,BLUE));
+    bar(0,ATTR(WHITE,DARK));
+    at(2,0,ATTR(CYAN,DARK),"NOVA-Lite");
+    at(66,0,ATTR(GRAY,DARK),"x86_64 DEMO");
+    center(7,ATTR(WHITE,BLUE),"Welcome to NOVA-Lite");
+    center(9,ATTR(CYAN,BLUE),"Simple. Fast. Yours.");
+    at(24,13,ATTR(WHITE,BLUE),"+----------------------+");
+    at(24,14,ATTR(WHITE,BLUE),"|  [N]  Notepad         |");
+    at(24,15,ATTR(WHITE,BLUE),"|  [ESC] Quick Menu     |");
+    at(24,16,ATTR(WHITE,BLUE),"|  [R]   Restart        |");
+    at(24,17,ATTR(WHITE,BLUE),"+----------------------+");
+    bar(24,ATTR(WHITE,DARK));
+    at(2,24,ATTR(WHITE,DARK),"NOVA-Lite  |  N: Notepad   ESC: Quick Menu   R: Restart");
+}
+static void quick_menu(void) {
+    at(24,7,ATTR(WHITE,DARK),"+------------------------------+");
+    at(24,8,ATTR(WHITE,DARK),"|          QUICK MENU          |");
+    at(24,9,ATTR(WHITE,DARK),"+------------------------------+");
+    at(24,11,ATTR(CYAN,DARK),"  N   Open Notepad");
+    at(24,12,ATTR(CYAN,DARK),"  D   Return to Desktop");
+    at(24,13,ATTR(RED,DARK),"  R   Restart NOVA-Lite");
+    at(24,15,ATTR(GRAY,DARK),"  ESC Close menu");
+}
+static void notepad(void) {
+    clear(ATTR(WHITE,DARK));
+    bar(0,ATTR(WHITE,BLUE));
+    at(2,0,ATTR(WHITE,BLUE),"NOVA-Lite Notepad");
+    at(58,0,ATTR(GRAY,BLUE),"ESC: Back");
+    at(1,2,ATTR(CYAN,DARK),"A tiny place for your thoughts.");
+    at(1,3,ATTR(GRAY,DARK),"Type to write. Backspace erases. Enter makes a new line.");
+    cursor=5*W;
+    for(unsigned i=0;i<note_len;i++) put(note[i]);
+    for(;;) {
+        int c=key();
+        if(c<0) { __asm__ volatile("pause"); continue; }
+        if(c==27) return;
+        if(c=='\b') { if(note_len){note_len--;note[note_len]=0; if(cursor>5*W){cursor--;VGA[cursor]=(uint16_t)(' '|((uint16_t)color<<8));}} }
+        else if(c=='\n') { if(note_len<sizeof(note)-1){note[note_len++]='\n';put('\n');} }
+        else if(c>=32 && c<=126 && note_len<sizeof(note)-1) { note[note_len++]=(char)c; put((char)c); }
+    }
+}
+void kernel_main(uint32_t magic, uint32_t mbi) {
+    (void)mbi;
+    serial_init();
+    serial("NOVA-Lite: kernel entry\r\n");
+    if(magic!=0x36d76289) serial("NOVA-Lite: warning - unexpected multiboot2 magic\r\n");
+    boot_animation();
+    desktop();
+    serial("NOVA-Lite desktop ready\r\n");
+    for(;;) {
+        int c=key();
+        if(c<0) { __asm__ volatile("pause"); continue; }
+        if(c=='n'||c=='N') { notepad(); desktop(); }
+        else if(c==27) {
+            quick_menu();
+            for(;;) {
+                int m=key(); if(m<0){__asm__ volatile("pause");continue;}
+                if(m==27||m=='d'||m=='D') { desktop(); break; }
+                if(m=='n'||m=='N') { notepad(); desktop(); break; }
+                if(m=='r'||m=='R') reboot();
+            }
+        } else if(c=='r'||c=='R') reboot();
+    }
+}
