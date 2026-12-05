@@ -2,6 +2,7 @@
 linux-image-amd64
 systemd-sysv
 systemd-zram-generator
+librsvg2-bin
 kwin-wayland
 sddm
 xserver-xorg

@@ -45,6 +45,17 @@ jobs:
           bash -n scripts/build-iso.sh
           shellcheck scripts/build-iso.sh
 
+      - name: Check live-build chroot hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' hooks < <(find config/hooks -type f -name '*.hook.chroot' -print0)
+          for hook in "${hooks[@]}"; do
+            echo "Checking hook: $hook"
+            sh -n "$hook"
+            shellcheck -s sh "$hook"
+          done
+
       - name: Compile NOVA Shell
         shell: bash
         run: |

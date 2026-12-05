@@ -30,7 +30,33 @@ fi
 
 cd "$ROOT_DIR"
 
-echo "Configuring Debian 13 (Trixie) amd64 hybrid live media..."
+echo "Preparing Debian Syslinux bootloader overlays..."
+BOOTLOADER_TEMPLATES="/usr/share/live/build/bootloaders/isolinux"
+BOOTLOADER_DIR="$ROOT_DIR/config/bootloaders/isolinux"
+[[ -d "$BOOTLOADER_TEMPLATES" ]] || {
+  echo "::error::Missing live-build ISOLINUX templates: $BOOTLOADER_TEMPLATES"
+  exit 1
+}
+[[ -s /usr/lib/ISOLINUX/isolinux.bin ]] || {
+  echo "::error::Missing /usr/lib/ISOLINUX/isolinux.bin (install the isolinux package)"
+  exit 1
+}
+[[ -s /usr/lib/syslinux/modules/bios/vesamenu.c32 ]] || {
+  echo "::error::Missing Syslinux BIOS vesamenu module (install syslinux-common)"
+  exit 1
+}
+mkdir -p "$BOOTLOADER_DIR"
+# Keep NOVA's tracked menu files, and fill in unmodified stock files from live-build.
+cp -an "$BOOTLOADER_TEMPLATES/." "$BOOTLOADER_DIR/"
+rm -f "$BOOTLOADER_DIR/isolinux.bin" "$BOOTLOADER_DIR/vesamenu.c32"
+ln -s /usr/lib/ISOLINUX/isolinux.bin "$BOOTLOADER_DIR/isolinux.bin"
+ln -s /usr/lib/syslinux/modules/bios/vesamenu.c32 "$BOOTLOADER_DIR/vesamenu.c32"
+test -s "$BOOTLOADER_DIR/bootlogo" || {
+  echo "::error::Missing empty Debian-mode Syslinux bootlogo archive."
+  exit 1
+}
+
+echo "Configuring Debian 13 (Trixie) amd64 BIOS hybrid live media..."
 "${SUDO[@]}" lb config \
   --ignore-system-defaults \
   --mode debian \

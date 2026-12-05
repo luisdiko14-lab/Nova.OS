@@ -1,0 +1,5 @@
+label live-@FLAVOUR@
+\tmenu label ^Start NOVA OS (@FLAVOUR@)
+\tmenu default
+\tkernel @KERNEL@
+\tappend initrd=@INITRD@ boot=live config username=nova hostname=nova-os @LB_BOOTAPPEND_LIVE@

@@ -73,11 +73,11 @@ ZRAM is the only initial swap mechanism. Disk-backed swap and hibernation are no
 
 ## Distribution
 
-- Hybrid bootable ISO.
+- Hybrid bootable ISO. The current alpha uses Syslinux/ISOLINUX for legacy BIOS; UEFI requires a later GRUB-EFI build and boot-test pass.
 - QEMU/KVM QCOW2 preview image is a later output.
 - VirtualBox and VMware images may be converted from QCOW2.
 - External recovery ISO.
 
 ## Current alpha boundary
 
-The initial alpha focuses on a bootable Debian live image and a NOVA Qt/QML shell prototype. It is not a production installer. LUKS, production Secure Boot signing, the full login experience, the first-boot wizard, recovery management, Store, update channels and hardware certification remain future work.
+The initial alpha focuses on a BIOS-bootable Debian live image and a NOVA Qt/QML shell prototype. UEFI boot has not yet been validated. It is not a production installer. LUKS, production Secure Boot signing, the full login experience, the first-boot wizard, recovery management, Store, update channels and hardware certification remain future work.

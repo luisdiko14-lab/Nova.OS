@@ -74,7 +74,7 @@ jobs:
           echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            live-build debootstrap debian-archive-keyring xorriso squashfs-tools \
+            live-build debootstrap debian-archive-keyring isolinux syslinux-common cpio xorriso squashfs-tools \
             grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
             cmake ninja-build g++ qt6-base-dev qt6-declarative-dev
 
@@ -90,6 +90,15 @@ jobs:
           test -s "$ISO"
           file "$ISO" | grep -Eiq 'ISO 9660|bootable'
           xorriso -indev "$ISO" -report_el_torito plain
+
+      - name: Upload live-build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-live-build-diagnostics
+          path: dist/live-build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Generate SHA-256 checksum and release notes
         shell: bash

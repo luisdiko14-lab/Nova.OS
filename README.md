@@ -13,7 +13,7 @@ NOVA OS is an original Debian-based desktop operating system project. Its founda
 - KWin Wayland session.
 - Chromium browser, Thunar file manager, and terminal launcher.
 - SDDM live-session auto-login for preview purposes only.
-- Hybrid ISO intended for UEFI and legacy BIOS boot.
+- BIOS-bootable hybrid ISO using Syslinux/ISOLINUX. UEFI boot remains a target and is not yet claimed as supported.
 - QEMU/noVNC/Cloudflare browser preview workflow.
 - Release workflow that publishes the ISO and a SHA-256 checksum file.
 
@@ -65,7 +65,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 
 - The live image is a development preview and currently auto-logs into the live account.
 - The custom NOVA installer is not implemented; do not treat this ISO as a supported disk installer.
-- UEFI and legacy-BIOS boot media are configured, but production Secure Boot signing and key enrollment are not yet complete.
+- The current alpha uses a legacy-BIOS Syslinux boot path. UEFI boot and production Secure Boot signing/key enrollment remain unimplemented.
 - LUKS2 passphrase encryption is an architecture decision, not yet an installer feature.
 - The preview desktop is an early shell prototype. Some panels and applications are placeholders.
 - QEMU acceleration depends on runner support; TCG fallback is slower.
