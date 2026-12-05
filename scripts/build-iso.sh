@@ -7,7 +7,7 @@ OUTPUT_DIR="${NOVA_OUTPUT_DIR:-$ROOT_DIR/dist}"
 OUTPUT_FILE="$OUTPUT_DIR/NOVA-OS-$VERSION-amd64.iso"
 BUILD_DIR="${NOVA_BUILD_DIR:-$ROOT_DIR/build/nova-shell}"
 
-for tool in cmake ninja lb xorriso; do
+for tool in cmake ninja lb xorriso isohybrid; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "::error::Required build tool is missing: $tool"
     exit 1

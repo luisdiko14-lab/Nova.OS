@@ -67,7 +67,7 @@ jobs:
           echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            live-build debootstrap debian-archive-keyring isolinux syslinux-common cpio xorriso squashfs-tools \
+            live-build debootstrap debian-archive-keyring isolinux syslinux-common syslinux-utils cpio xorriso squashfs-tools \
             grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
             cmake ninja-build g++ qt6-base-dev qt6-declarative-dev
 
