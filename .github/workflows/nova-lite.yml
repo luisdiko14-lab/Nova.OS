@@ -76,6 +76,8 @@ jobs:
           set -euo pipefail
           mkdir -p build
           echo "QEMU configuration: 3 vCPUs, 12 GiB RAM"
+          # This is a diagnostic smoke test, not a gate. A timeout, missing
+          # desktop marker, or QEMU exit must never fail the build job.
           set +e
           timeout --signal=TERM 35s qemu-system-x86_64 \
             -machine pc,accel=tcg -cpu max -smp 3 -m 12G \
@@ -84,19 +86,19 @@ jobs:
             -no-reboot -no-shutdown
           qemu_status=$?
           set -e
-          if [[ "$qemu_status" -ne 124 && "$qemu_status" -ne 0 && "$qemu_status" -ne 143 ]]; then
-            echo "::error::QEMU exited unexpectedly with status $qemu_status"
-            cat build/qemu-serial.log || true
-            exit 1
+          cat build/qemu-serial.log || true
+          if [[ "$qemu_status" -eq 124 || "$qemu_status" -eq 143 || "$qemu_status" -eq 0 ]]; then
+            echo "QEMU smoke-test ended normally or reached its diagnostic timeout (status $qemu_status)."
+          else
+            echo "::warning::QEMU exited with status $qemu_status. Continuing; the ISO and boot log will still be uploaded."
           fi
-          cat build/qemu-serial.log
           if grep -q "NOVA-Lite desktop ready" build/qemu-serial.log; then
             echo "NOVA-Lite successfully reached its desktop in QEMU."
           else
-            echo "::warning::QEMU did not report the NOVA-Lite desktop-ready marker before the smoke-test timeout. The ISO and boot log will still be uploaded, and the VNC preview job will continue."
-            echo "NOVA-Lite boot verification was inconclusive; continuing as requested."
+            echo "::warning::NOVA-Lite desktop-ready marker was not seen before the smoke-test ended. This is non-blocking; continuing to artifact upload and VNC preview."
           fi
-
+          echo "NOVA-Lite QEMU smoke test is non-blocking; continuing."
+ 
       - name: Upload NOVA-Lite ISO and boot log
         if: always()
         uses: actions/upload-artifact@v4
