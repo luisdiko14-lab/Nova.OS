@@ -163,32 +163,82 @@ jobs:
           ISO="$(find preview -name nova-lite.iso -type f -print -quit)"
           test -n "$ISO" && test -s "$ISO"
 
-          # QEMU VNC listens only on loopback. The VNC password is configured
-          # through its local QMP socket and is never placed in the public URL.
+          # Start the noVNC gateway FIRST. It serves the browser UI while
+          # QEMU is not running yet; users connect after the VM boots.
+          QEMU_PID=""
+          TUNNEL_PID=""
+          WEBSOCKIFY_PID=""
+          cleanup() {
+            [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
+            [[ -z "$WEBSOCKIFY_PID" ]] || kill "$WEBSOCKIFY_PID" 2>/dev/null || true
+            [[ -z "$QEMU_PID" ]] || kill "$QEMU_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          websockify --web=/usr/share/novnc 6080 127.0.0.1:5901 \
+            >/tmp/nova-lite-websockify.log 2>&1 &
+          WEBSOCKIFY_PID=$!
+
+          GATEWAY_READY=""
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
+              GATEWAY_READY="yes"
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$GATEWAY_READY" != "yes" ]]; then
+            echo "::error::noVNC gateway did not become ready."
+            cat /tmp/nova-lite-websockify.log || true
+            exit 1
+          fi
+          echo "VNC browser gateway is running BEFORE QEMU."
+
+          # Publish the ready gateway through Cloudflare BEFORE launching QEMU.
+          cloudflared tunnel --url http://127.0.0.1:6080 --no-autoupdate \
+            --logfile /tmp/nova-lite-cloudflared.log >/tmp/nova-lite-cloudflared-stdout.log 2>&1 &
+          TUNNEL_PID=$!
+
+          TUNNEL_URL=""
+          for attempt in $(seq 1 60); do
+            TUNNEL_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\\.trycloudflare\\.com' \
+              /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
+            [[ -n "$TUNNEL_URL" ]] && break
+            kill -0 "$TUNNEL_PID" 2>/dev/null || {
+              cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
+              exit 1
+            }
+            sleep 2
+          done
+          if [[ -z "$TUNNEL_URL" ]]; then
+            echo "::error::Cloudflare Quick Tunnel did not provide a public URL."
+            cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
+            exit 1
+          fi
+          echo "Cloudflare tunnel is live BEFORE QEMU: $TUNNEL_URL"
+
+          # ONLY NOW start QEMU. No paused VM is created beforehand.
           qemu-system-x86_64 \
             -machine pc,accel=tcg -cpu max -smp 3 -m 12G \
             -cdrom "$ISO" -boot order=d \
             -vnc 127.0.0.1:1,password=on \
             -qmp unix:/tmp/nova-lite-qmp.sock,server=on,wait=off \
             -monitor none -serial file:/tmp/nova-lite-vnc-serial.log \
-            -S -no-reboot -no-shutdown \
+            -no-reboot -no-shutdown \
             >/tmp/nova-lite-qemu.log 2>&1 &
           QEMU_PID=$!
-          TUNNEL_PID=""
-          WEBSOCKIFY_PID=""
-          cleanup() {
-            [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
-            [[ -z "$WEBSOCKIFY_PID" ]] || kill "$WEBSOCKIFY_PID" 2>/dev/null || true
-            kill "$QEMU_PID" 2>/dev/null || true
-          }
-          trap cleanup EXIT
 
           for attempt in $(seq 1 30); do
             [[ -S /tmp/nova-lite-qmp.sock ]] && break
             sleep 1
           done
-          test -S /tmp/nova-lite-qmp.sock
+          if [[ ! -S /tmp/nova-lite-qmp.sock ]]; then
+            echo "::error::QEMU did not create its QMP socket."
+            cat /tmp/nova-lite-qemu.log || true
+            exit 1
+          fi
 
+          # Set the VNC password as soon as QEMU exposes QMP.
           python3 - "$VNC_PASSWORD" <<'PY'
           import json, socket, sys, time
           path = "/tmp/nova-lite-qmp.sock"
@@ -200,13 +250,14 @@ jobs:
                   break
               except OSError:
                   time.sleep(0.5)
+          else:
+              raise SystemExit("Could not connect to QEMU QMP")
           sock.settimeout(5)
           stream = sock.makefile("rwb", buffering=0)
-          greeting = stream.readline()
-          if b"QMP" not in greeting:
+          if b"QMP" not in stream.readline():
               raise SystemExit("QMP greeting was not received")
           def command(obj):
-              stream.write((json.dumps(obj) + "\r\n").encode())
+              stream.write((json.dumps(obj) + "\\r\\n").encode())
               while True:
                   line = stream.readline()
                   if not line:
@@ -221,81 +272,7 @@ jobs:
               "protocol": "vnc", "password": password
           }})
           sock.close()
-          print("VNC password configured.")
-          PY
-
-          websockify --web=/usr/share/novnc 6080 127.0.0.1:5901 \
-            >/tmp/nova-lite-websockify.log 2>&1 &
-          WEBSOCKIFY_PID=$!
-
-          # Wait until the noVNC gateway is serving before creating the public tunnel.
-          GATEWAY_READY=""
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:6080/vnc.html >/dev/null; then
-              GATEWAY_READY="yes"
-              break
-            fi
-            sleep 1
-          done
-          if [[ "$GATEWAY_READY" != "yes" ]]; then
-            echo "::error::noVNC gateway did not become ready."
-            cat /tmp/nova-lite-websockify.log || true
-            exit 1
-          fi
-          echo "noVNC gateway is ready."
-
-          cloudflared tunnel --url http://127.0.0.1:6080 --no-autoupdate \
-            --logfile /tmp/nova-lite-cloudflared.log >/tmp/nova-lite-cloudflared-stdout.log 2>&1 &
-          TUNNEL_PID=$!
-
-          TUNNEL_URL=""
-          for attempt in $(seq 1 60); do
-            TUNNEL_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' \
-              /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
-            [[ -n "$TUNNEL_URL" ]] && break
-            kill -0 "$TUNNEL_PID" 2>/dev/null || {
-              cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
-              exit 1
-            }
-            sleep 2
-          done
-          if [[ -z "$TUNNEL_URL" ]]; then
-            echo "::error::Cloudflare Quick Tunnel did not provide a public URL."
-            cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
-            exit 1
-          fi
-
-          # The VM has been held with QEMU -S. Only boot it after both
-          # the local noVNC gateway and the public Cloudflare tunnel are ready.
-          python3 <<'PY'
-          import json, socket, time
-          path = "/tmp/nova-lite-qmp.sock"
-          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-          for _ in range(20):
-              try:
-                  sock.connect(path)
-                  break
-              except OSError:
-                  time.sleep(0.5)
-          sock.settimeout(5)
-          stream = sock.makefile("rwb", buffering=0)
-          if b"QMP" not in stream.readline():
-              raise SystemExit("QMP greeting was not received before VM boot")
-          def command(obj):
-              stream.write((json.dumps(obj) + "\\r\\n").encode())
-              while True:
-                  line = stream.readline()
-                  if not line:
-                      raise SystemExit("QMP connection closed before VM boot")
-                  response = json.loads(line)
-                  if "return" in response:
-                      return response["return"]
-                  if "error" in response:
-                      raise SystemExit("QMP error: " + str(response["error"]))
-          command({"execute": "qmp_capabilities"})
-          command({"execute": "cont"})
-          sock.close()
-          print("VNC gateway and Cloudflare tunnel are ready; NOVA-Lite VM boot started.")
+          print("VNC password configured. NOVA-Lite is now booting behind the live tunnel.")
           PY
 
           echo "## NOVA-Lite Live Preview" >> "$GITHUB_STEP_SUMMARY"
@@ -304,5 +281,5 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "VNC password: use the first 8 characters of the password entered in the dispatcher (or configured repository secret)." >> "$GITHUB_STEP_SUMMARY"
           echo "QEMU: 3 vCPUs, 12 GiB RAM. Preview duration: $PREVIEW_MINUTES minutes." >> "$GITHUB_STEP_SUMMARY"
-          echo "NOVA-Lite VM booted after VNC gateway and Cloudflare tunnel became ready: $TUNNEL_URL/vnc.html?autoconnect=true&resize=scale"
+          echo "NOVA-Lite booted AFTER VNC gateway and Cloudflare tunnel were live: $TUNNEL_URL/vnc.html?autoconnect=true&resize=scale"
           sleep "$((PREVIEW_MINUTES * 60))"
