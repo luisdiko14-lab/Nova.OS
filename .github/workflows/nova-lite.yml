@@ -1,0 +1,259 @@
+name: NOVA-Lite · Build, QEMU & VNC Preview
+
+on:
+  push:
+    branches: [nova-lite]
+    paths:
+      - "nova-lite/**"
+      - ".github/workflows/nova-lite.yml"
+  workflow_dispatch:
+    inputs:
+      preview_minutes:
+        description: "How long to keep the NOVA-Lite VNC preview online"
+        required: true
+        type: choice
+        options: ["60", "120", "240"]
+        default: "240"
+      preview_password:
+        description: "VNC password (minimum 8 characters; use a unique password)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-lite-qemu-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-boot:
+    name: Build ISO and verify QEMU boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch NOVA-Lite source (SHA-256 Git repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin refs/heads/nova-lite
+          git checkout --detach FETCH_HEAD
+          test -f nova-lite/Makefile
+
+      - name: Cache APT packages
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: nova-lite-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-lite.yml', 'nova-lite/Makefile') }}
+          restore-keys: |
+            nova-lite-apt-${{ runner.os }}-
+
+      - name: Install toolchain, GRUB and QEMU
+        run: |
+          set -euo pipefail
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-multilib binutils make grub-pc-bin grub-common xorriso mtools qemu-system-x86
+
+      - name: Build NOVA-Lite bootable ISO
+        working-directory: nova-lite
+        run: |
+          set -euo pipefail
+          make clean
+          make iso
+          test -s build/nova-lite.iso
+          file build/nova-lite.iso
+          sha256sum build/nova-lite.iso
+
+      - name: Boot ISO in QEMU (3 cores, 12 GiB RAM)
+        working-directory: nova-lite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          echo "QEMU configuration: 3 vCPUs, 12 GiB RAM"
+          set +e
+          timeout --signal=TERM 35s qemu-system-x86_64 \
+            -machine pc,accel=tcg -cpu max -smp 3 -m 12G \
+            -cdrom build/nova-lite.iso -boot order=d \
+            -display none -serial file:build/qemu-serial.log -monitor none \
+            -no-reboot -no-shutdown
+          qemu_status=$?
+          set -e
+          if [[ "$qemu_status" -ne 124 && "$qemu_status" -ne 0 && "$qemu_status" -ne 143 ]]; then
+            echo "::error::QEMU exited unexpectedly with status $qemu_status"
+            cat build/qemu-serial.log || true
+            exit 1
+          fi
+          cat build/qemu-serial.log
+          grep -q "NOVA-Lite desktop ready" build/qemu-serial.log || {
+            echo "::error::QEMU did not reach the NOVA-Lite desktop."
+            exit 1
+          }
+          echo "NOVA-Lite successfully reached its desktop in QEMU."
+
+      - name: Upload NOVA-Lite ISO and boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-lite-iso-and-logs
+          path: |
+            nova-lite/build/nova-lite.iso
+            nova-lite/build/qemu-serial.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Build summary
+        if: always()
+        run: |
+          {
+            echo "## NOVA-Lite"
+            echo "- Standalone freestanding x86 OS demo (no Linux distribution backend)"
+            echo "- QEMU: 3 virtual CPUs, 12 GiB RAM"
+            echo "- UI: animated boot, desktop, Notepad, Quick Menu, restart"
+            echo "- ISO artifact: nova-lite-iso-and-logs"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  vnc-preview:
+    name: Launch NOVA-Lite VNC + Cloudflare preview
+    needs: build-and-boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    steps:
+      - name: Download verified NOVA-Lite ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-lite-iso-and-logs
+          path: preview
+
+      - name: Install QEMU, noVNC and websockify
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            qemu-system-x86 novnc websockify python3
+
+      - name: Install Cloudflare Tunnel client
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            --output /tmp/cloudflared
+          sudo install -m 0755 /tmp/cloudflared /usr/local/bin/cloudflared
+          cloudflared --version
+
+      - name: Start NOVA-Lite in QEMU and publish protected VNC
+        env:
+          VNC_PASSWORD: ${{ inputs.preview_password || secrets.NOVA_PREVIEW_PASSWORD }}
+          PREVIEW_MINUTES: ${{ inputs.preview_minutes || '240' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VNC_PASSWORD" ]]; then
+            echo "::add-mask::$VNC_PASSWORD"
+          fi
+          if [[ ${#VNC_PASSWORD} -lt 8 ]]; then
+            echo "::error::Set repository Actions secret NOVA_PREVIEW_PASSWORD to at least 8 characters before starting a VNC preview."
+            exit 1
+          fi
+          VNC_PASSWORD="${VNC_PASSWORD:0:8}"
+          ISO="$(find preview -name nova-lite.iso -type f -print -quit)"
+          test -n "$ISO" && test -s "$ISO"
+
+          # QEMU VNC listens only on loopback. The VNC password is configured
+          # through its local QMP socket and is never placed in the public URL.
+          qemu-system-x86_64 \
+            -machine pc,accel=tcg -cpu max -smp 3 -m 12G \
+            -cdrom "$ISO" -boot order=d \
+            -vnc 127.0.0.1:1,password=on \
+            -qmp unix:/tmp/nova-lite-qmp.sock,server=on,wait=off \
+            -monitor none -serial file:/tmp/nova-lite-vnc-serial.log \
+            -no-reboot -no-shutdown \
+            >/tmp/nova-lite-qemu.log 2>&1 &
+          QEMU_PID=$!
+          TUNNEL_PID=""
+          WEBSOCKIFY_PID=""
+          cleanup() {
+            [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
+            [[ -z "$WEBSOCKIFY_PID" ]] || kill "$WEBSOCKIFY_PID" 2>/dev/null || true
+            kill "$QEMU_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 30); do
+            [[ -S /tmp/nova-lite-qmp.sock ]] && break
+            sleep 1
+          done
+          test -S /tmp/nova-lite-qmp.sock
+
+          python3 - "$VNC_PASSWORD" <<'PY'
+          import json, socket, sys, time
+          path = "/tmp/nova-lite-qmp.sock"
+          password = sys.argv[1]
+          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          for _ in range(20):
+              try:
+                  sock.connect(path)
+                  break
+              except OSError:
+                  time.sleep(0.5)
+          sock.settimeout(5)
+          stream = sock.makefile("rwb", buffering=0)
+          greeting = stream.readline()
+          if b"QMP" not in greeting:
+              raise SystemExit("QMP greeting was not received")
+          def command(obj):
+              stream.write((json.dumps(obj) + "\r\n").encode())
+              while True:
+                  line = stream.readline()
+                  if not line:
+                      raise SystemExit("QMP connection closed")
+                  response = json.loads(line)
+                  if "return" in response:
+                      return response["return"]
+                  if "error" in response:
+                      raise SystemExit("QMP error: " + str(response["error"]))
+          command({"execute": "qmp_capabilities"})
+          command({"execute": "set_password", "arguments": {
+              "protocol": "vnc", "password": password
+          }})
+          sock.close()
+          print("VNC password configured.")
+          PY
+
+          websockify --web=/usr/share/novnc 6080 127.0.0.1:5901 \
+            >/tmp/nova-lite-websockify.log 2>&1 &
+          WEBSOCKIFY_PID=$!
+
+          cloudflared tunnel --url http://127.0.0.1:6080 --no-autoupdate \
+            --logfile /tmp/nova-lite-cloudflared.log >/tmp/nova-lite-cloudflared-stdout.log 2>&1 &
+          TUNNEL_PID=$!
+
+          TUNNEL_URL=""
+          for attempt in $(seq 1 60); do
+            TUNNEL_URL="$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' \
+              /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
+            [[ -n "$TUNNEL_URL" ]] && break
+            kill -0 "$TUNNEL_PID" 2>/dev/null || {
+              cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
+              exit 1
+            }
+            sleep 2
+          done
+          if [[ -z "$TUNNEL_URL" ]]; then
+            echo "::error::Cloudflare Quick Tunnel did not provide a public URL."
+            cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
+            exit 1
+          fi
+
+          echo "## NOVA-Lite Live Preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Open the desktop:** $TUNNEL_URL/vnc.html?autoconnect=true\&resize=scale" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "VNC password: use the first 8 characters of the configured NOVA_PREVIEW_PASSWORD secret." >> "$GITHUB_STEP_SUMMARY"
+          echo "QEMU: 3 vCPUs, 12 GiB RAM. Preview duration: $PREVIEW_MINUTES minutes." >> "$GITHUB_STEP_SUMMARY"
+          echo "NOVA-Lite preview is live: $TUNNEL_URL/vnc.html?autoconnect=true&resize=scale"
+          sleep "$((PREVIEW_MINUTES * 60))"
