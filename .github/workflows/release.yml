@@ -11,17 +11,22 @@ on:
         type: string
         required: true
         default: "v0.1.0-alpha1"
+  workflow_run:
+    workflows: ["NOVA OS · Build & Cloud VM Preview"]
+    types: [completed]
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
-  group: nova-os-release-${{ github.ref }}
+  group: nova-os-release-${{ github.event.workflow_run.id || github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
-    name: Build, checksum and publish ISO
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    name: Build, checksum and publish versioned ISO
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -108,7 +113,7 @@ jobs:
           Included:
           - NOVA Qt/QML shell prototype on KWin/Wayland.
           - Chromium browser, Thunar file manager and terminal launcher.
-          - Hybrid ISO boot media for UEFI and legacy BIOS testing.
+          - Hybrid ISO boot media intended for UEFI and legacy BIOS testing.
           - SHA-256 checksum file.
 
           Not yet included:
@@ -145,5 +150,95 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/NOVA-OS-${{ steps.release.outputs.version }}-amd64.iso
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+
+  nightly:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    name: Publish automatic Nightly ISO release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the exact source commit used by the successful ISO build
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Download the ISO from the successful build run
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-os-live-iso
+          path: dist
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Validate ISO, generate nightly checksum and release notes
+        id: nightly
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          set -euo pipefail
+          SOURCE_ISO="dist/NOVA-OS-preview-amd64.iso"
+          test -s "$SOURCE_ISO"
+          file "$SOURCE_ISO" | grep -Eiq 'ISO 9660|bootable'
+          xorriso -indev "$SOURCE_ISO" -report_el_torito plain
+
+          TAG="nightly-${SOURCE_RUN_NUMBER}-a${GITHUB_RUN_ATTEMPT}"
+          ISO="NOVA-OS-$TAG-amd64.iso"
+          mv "$SOURCE_ISO" "dist/$ISO"
+          (
+            cd dist
+            sha256sum "$ISO" > SHA256SUMS
+          )
+
+          cat > dist/RELEASE_NOTES.md <<EOF
+          # NOVA OS $TAG
+
+          **Beyond Computing.**
+
+          Automatic nightly live-preview build from commit $SOURCE_SHA.
+
+          - Debian 13 (Trixie), amd64
+          - NOVA Qt/QML shell prototype on KWin/Wayland
+          - ISO reused from successful GitHub Actions run #$SOURCE_RUN_NUMBER
+          - SHA-256 checksum: `SHA256SUMS`
+
+          This is an early live-preview alpha, not a supported disk installer.
+          The custom installer, production Secure Boot signing, LUKS2 setup wizard and recovery manager are not yet complete.
+
+          Verify the download using sha256sum -c SHA256SUMS.
+          EOF
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "iso=$ISO" >> "$GITHUB_OUTPUT"
+          cat dist/SHA256SUMS
+
+      - name: Upload nightly release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-${{ steps.nightly.outputs.tag }}-release-assets
+          path: |
+            dist/${{ steps.nightly.outputs.iso }}
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish automatic GitHub Nightly prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.nightly.outputs.tag }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          name: NOVA OS Nightly ${{ steps.nightly.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/${{ steps.nightly.outputs.iso }}
             dist/SHA256SUMS
             dist/RELEASE_NOTES.md
