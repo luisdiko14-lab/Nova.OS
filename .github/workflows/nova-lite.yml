@@ -136,8 +136,8 @@ jobs:
           path: /var/cache/apt/archives
           key: nova-lite-preview-apt-${{ runner.os }}-v1
           restore-keys: |
-          save-always: true
             nova-lite-preview-apt-${{ runner.os }}-
+          save-always: true
 
       - name: Install QEMU, noVNC and websockify
         run: |
