@@ -14,7 +14,7 @@ on:
         type: choice
         required: true
         default: "3072"
-        options: ["2048", "3072", "4096", "6144"]
+        options: ["2048", "3072", "4096", "5120"]
       cpu_cores:
         description: Guest virtual CPU cores (may be overcommitted)
         type: choice
@@ -126,7 +126,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RAM_MB" =~ ^(2048|3072|4096|6144)$ ]] || { echo "::error::Invalid RAM selection"; exit 1; }
+          [[ "$RAM_MB" =~ ^(2048|3072|4096|5120)$ ]] || { echo "::error::Invalid RAM selection"; exit 1; }
           [[ "$CPU_CORES" =~ ^(1|2|4)$ ]] || { echo "::error::Invalid CPU selection"; exit 1; }
           [[ "$DISK_GB" =~ ^(40|64|80|128)$ ]] || { echo "::error::Invalid disk selection"; exit 1; }
           [[ "$SESSION_MINUTES" =~ ^(30|60|120|240)$ ]] || { echo "::error::Invalid session duration"; exit 1; }
