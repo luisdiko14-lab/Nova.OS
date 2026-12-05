@@ -38,8 +38,9 @@ echo "Configuring Debian 13 (Trixie) amd64 hybrid live media..."
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free non-free-firmware" \
   --security false \
-  --mirror-chroot-security "https://security.debian.org/debian-security/" \
-  --mirror-binary-security "https://security.debian.org/debian-security/" \
+  --mirror-chroot-security "http://security.debian.org/debian-security/" \
+  --mirror-binary-security "http://security.debian.org/debian-security/" \
+  --linux-packages none \
   --apt-recommends true \
   --firmware-binary true \
   --firmware-chroot true \
