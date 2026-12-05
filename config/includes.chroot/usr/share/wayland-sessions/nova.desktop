@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=NOVA OS
+Comment=NOVA Qt/QML desktop on KWin Wayland
+Exec=/usr/local/bin/nova-session
+Type=Application
+DesktopNames=NOVA

@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+
+cat > /etc/nova-release <<'EOF'
+NOVA OS 0.1.0 Alpha
+Debian 13 (Trixie) amd64
+Beyond Computing.
+EOF
+
+cat > /etc/issue <<'EOF'
+NOVA OS — Beyond Computing.
+Debian 13 (Trixie) live-preview alpha
+\n \l
+EOF
+
+cat > /etc/motd <<'EOF'
+Welcome to NOVA OS.
+This is an early live-preview build. The custom installer and production security features are not yet complete.
+EOF
+
+rm -f /etc/os-release
+cat > /etc/os-release <<'EOF'
+NAME="NOVA OS"
+PRETTY_NAME="NOVA OS 0.1.0 Alpha (Debian 13 Trixie)"
+ID=nova
+ID_LIKE=debian
+VERSION_ID="0.1.0"
+VERSION="0.1.0 Alpha"
+VERSION_CODENAME=alpha1
+DEBIAN_CODENAME=trixie
+HOME_URL="https://github.com/luisdiko14-lab/Nova.OS"
+EOF
+
+mkdir -p /etc/systemd/system
+ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.target
+ln -sfn /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service

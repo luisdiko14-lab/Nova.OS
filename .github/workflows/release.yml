@@ -1,0 +1,148 @@
+name: NOVA OS · Build ISO & Publish Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to create (example: v0.1.0-alpha1)
+        type: string
+        required: true
+        default: "v0.1.0-alpha1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nova-os-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, checksum and publish ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout NOVA OS
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select and validate release tag
+        id: release
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.]+)?$ ]] || {
+            echo "::error::Invalid release tag: $TAG"
+            exit 1
+          }
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing NOVA OS $TAG"
+
+      - name: Cache APT package archives
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: nova-release-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/release.yml', 'scripts/build-iso.sh', 'config/package-lists/nova.list.chroot') }}
+          restore-keys: |
+            nova-release-apt-${{ runner.os }}-
+
+      - name: Install Debian live-build and Qt build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            live-build debootstrap xorriso squashfs-tools \
+            grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
+            cmake ninja-build g++ qt6-base-dev qt6-declarative-dev
+
+      - name: Build NOVA release ISO
+        shell: bash
+        env:
+          NOVA_VERSION: ${{ steps.release.outputs.version }}
+          BUILD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          ./scripts/build-iso.sh
+          ISO="dist/NOVA-OS-$NOVA_VERSION-amd64.iso"
+          test -s "$ISO"
+          file "$ISO" | grep -Eiq 'ISO 9660|bootable'
+          xorriso -indev "$ISO" -report_el_torito plain
+
+      - name: Generate SHA-256 checksum and release notes
+        shell: bash
+        env:
+          NOVA_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ISO="NOVA-OS-$NOVA_VERSION-amd64.iso"
+          (
+            cd dist
+            sha256sum "$ISO" > SHA256SUMS
+          )
+          cat > dist/RELEASE_NOTES.md <<EOF
+          # NOVA OS $RELEASE_TAG
+
+          **Beyond Computing.**
+
+          This is an early live-preview alpha based on Debian 13 (Trixie), amd64.
+
+          Included:
+          - NOVA Qt/QML shell prototype on KWin/Wayland.
+          - Chromium browser, Thunar file manager and terminal launcher.
+          - Hybrid ISO boot media for UEFI and legacy BIOS testing.
+          - SHA-256 checksum file.
+
+          Not yet included:
+          - The custom disk installer.
+          - Production Secure Boot signing/key enrollment.
+          - LUKS2 installation wizard and production recovery tooling.
+          - Finished NOVA Store, Settings, Browser UI and first-boot wizard.
+
+          Verify the download with `sha256sum -c SHA256SUMS`.
+          EOF
+          echo "SHA-256:"
+          cat dist/SHA256SUMS
+
+      - name: Upload ISO and checksum as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-${{ steps.release.outputs.tag }}-release-assets
+          path: |
+            dist/NOVA-OS-${{ steps.release.outputs.version }}-amd64.iso
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: NOVA OS ${{ steps.release.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/NOVA-OS-${{ steps.release.outputs.version }}-amd64.iso
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md

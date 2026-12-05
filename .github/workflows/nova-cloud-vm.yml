@@ -1,0 +1,398 @@
+name: NOVA OS · Build & Cloud VM Preview
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - ".gitignore"
+  workflow_dispatch:
+    inputs:
+      ram_mb:
+        description: Guest RAM (MB). The job checks actual runner memory.
+        type: choice
+        required: true
+        default: "3072"
+        options: ["2048", "3072", "4096", "6144"]
+      cpu_cores:
+        description: Guest virtual CPU cores (may be overcommitted)
+        type: choice
+        required: true
+        default: "2"
+        options: ["1", "2", "4"]
+      disk_gb:
+        description: Sparse QEMU disk capacity (GB)
+        type: choice
+        required: true
+        default: "40"
+        options: ["40", "64", "80", "128"]
+      session_minutes:
+        description: Preview session duration
+        type: choice
+        required: true
+        default: "60"
+        options: ["30", "60", "120", "240"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-os-cloud-vm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-iso:
+    name: Build NOVA live ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout NOVA OS
+        uses: actions/checkout@v4
+
+      - name: Cache APT package archives
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: nova-build-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-cloud-vm.yml', 'scripts/build-iso.sh', 'config/package-lists/nova.list.chroot') }}
+          restore-keys: |
+            nova-build-apt-${{ runner.os }}-
+
+      - name: Install Debian live-build and Qt build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            live-build debootstrap xorriso squashfs-tools \
+            grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
+            cmake ninja-build g++ qt6-base-dev qt6-declarative-dev
+
+      - name: Build NOVA ISO
+        shell: bash
+        env:
+          NOVA_VERSION: preview
+          BUILD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          ./scripts/build-iso.sh
+          mkdir -p dist
+          test -s dist/NOVA-OS-preview-amd64.iso
+
+      - name: Upload live ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-live-iso
+          path: dist/NOVA-OS-preview-amd64.iso
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Build summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## NOVA OS live ISO build"
+            echo ""
+            echo "- Base: Debian 13 (Trixie), amd64"
+            echo "- Desktop: NOVA Qt/QML prototype on KWin/Wayland"
+            echo "- Artifact: `nova-os-live-iso`"
+            echo "- Note: this is a live-preview alpha, not an installable release yet."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cloud-vm-preview:
+    name: QEMU + noVNC + Cloudflare preview
+    if: github.event_name == 'workflow_dispatch'
+    needs: build-iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      RAM_MB: ${{ inputs.ram_mb || '3072' }}
+      CPU_CORES: ${{ inputs.cpu_cores || '2' }}
+      DISK_GB: ${{ inputs.disk_gb || '40' }}
+      SESSION_MINUTES: ${{ inputs.session_minutes || '60' }}
+      NOVA_PREVIEW_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
+    steps:
+      - name: Checkout NOVA OS
+        uses: actions/checkout@v4
+
+      - name: Download NOVA ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-os-live-iso
+          path: dist
+
+      - name: Validate VM configuration and runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RAM_MB" =~ ^(2048|3072|4096|6144)$ ]] || { echo "::error::Invalid RAM selection"; exit 1; }
+          [[ "$CPU_CORES" =~ ^(1|2|4)$ ]] || { echo "::error::Invalid CPU selection"; exit 1; }
+          [[ "$DISK_GB" =~ ^(40|64|80|128)$ ]] || { echo "::error::Invalid disk selection"; exit 1; }
+          [[ "$SESSION_MINUTES" =~ ^(30|60|120|240)$ ]] || { echo "::error::Invalid session duration"; exit 1; }
+          TOTAL_RAM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+          RESERVED_RAM_MB=2048
+          MAX_GUEST_RAM_MB=$((TOTAL_RAM_MB-RESERVED_RAM_MB))
+          echo "Runner RAM: $TOTAL_RAM_MB MiB; guest: $RAM_MB MiB; reserved for runner: $RESERVED_RAM_MB MiB"
+          (( RAM_MB <= MAX_GUEST_RAM_MB )) || {
+            echo "::error::Guest RAM exceeds safe runner capacity. This runner has $TOTAL_RAM_MB MiB; after reserving $RESERVED_RAM_MB MiB, the guest limit is $MAX_GUEST_RAM_MB MiB."
+            exit 1
+          }
+          if (( CPU_CORES > $(nproc) )); then
+            echo "::warning::Guest vCPUs exceed physical runner CPUs; QEMU will overcommit CPU time."
+          fi
+          [[ -n "$NOVA_PREVIEW_PASSWORD" ]] || {
+            echo "::error::Add repository Actions secret NOVA_PREVIEW_PASSWORD (at least 16 characters) before starting the public preview."
+            exit 1
+          }
+          (( ${#NOVA_PREVIEW_PASSWORD} >= 16 )) || { echo "::error::NOVA_PREVIEW_PASSWORD must contain at least 16 characters."; exit 1; }
+          test -s dist/NOVA-OS-preview-amd64.iso
+          file dist/NOVA-OS-preview-amd64.iso | grep -Eiq 'ISO 9660|bootable'
+          echo "VM configuration validated."
+
+      - name: Cache QEMU and noVNC packages
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: nova-vm-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-cloud-vm.yml') }}
+          restore-keys: |
+            nova-vm-apt-${{ runner.os }}-
+
+      - name: Install QEMU, VNC gateway and authentication tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils novnc websockify nginx apache2-utils \
+            curl jq unzip file
+          qemu-system-x86_64 --version
+          websockify --version
+
+      - name: Create sparse VM disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nova-vm"
+          qemu-img create -f qcow2 "$RUNNER_TEMP/nova-vm/nova-preview.qcow2" "${DISK_GB}G"
+          qemu-img info "$RUNNER_TEMP/nova-vm/nova-preview.qcow2"
+
+      - name: Start NOVA OS in QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISO="$GITHUB_WORKSPACE/dist/NOVA-OS-preview-amd64.iso"
+          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            ACCEL_ARGS=(-machine q35,accel=kvm -cpu host)
+            echo "KVM acceleration is available."
+          else
+            ACCEL_ARGS=(-machine q35,accel=tcg -cpu max)
+            echo "::warning::/dev/kvm is unavailable; using slower QEMU TCG emulation."
+          fi
+
+          qemu-system-x86_64 \
+            -name "NOVA-OS-Live-Preview" \
+            "${ACCEL_ARGS[@]}" \
+            -smp "$CPU_CORES" -m "$RAM_MB" \
+            -drive "file=$RUNNER_TEMP/nova-vm/nova-preview.qcow2,format=qcow2,if=virtio" \
+            -cdrom "$ISO" -boot order=d,menu=on \
+            -vga std -display none -vnc 127.0.0.1:0 \
+            -device qemu-xhci -device usb-tablet -device usb-kbd \
+            -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+            -rtc base=utc -no-reboot \
+            > /tmp/nova-qemu.log 2>&1 &
+          echo $! > /tmp/nova-qemu.pid
+
+          READY=0
+          for attempt in $(seq 1 90); do
+            kill -0 "$(cat /tmp/nova-qemu.pid)" 2>/dev/null || {
+              cat /tmp/nova-qemu.log
+              echo "::error::QEMU stopped during startup."
+              exit 1
+            }
+            if timeout 2 bash -c '</dev/tcp/127.0.0.1/5900' 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          [[ "$READY" == "1" ]] || {
+            cat /tmp/nova-qemu.log
+            echo "::error::QEMU VNC did not start."
+            exit 1
+          }
+
+      - name: Start noVNC and websockify
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOVNC_DIR="$(dirname "$(find /usr/share -type f -name vnc.html -print -quit)")"
+          [[ -n "$NOVNC_DIR" && -f "$NOVNC_DIR/vnc.html" ]] || { echo "::error::noVNC client was not installed."; exit 1; }
+          websockify --web="$NOVNC_DIR" 6080 127.0.0.1:5900 >/tmp/nova-websockify.log 2>&1 &
+          echo $! >/tmp/nova-websockify.pid
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null && exit 0
+            sleep 1
+          done
+          cat /tmp/nova-websockify.log
+          echo "::error::noVNC gateway failed to start."
+          exit 1
+
+      - name: Protect the browser gateway with HTTP Basic Auth
+        shell: bash
+        env:
+          NOVA_PREVIEW_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NOVA_PREVIEW_PASSWORD" | sudo htpasswd -i -B -c /etc/nginx/.htpasswd nova
+          sudo chmod 644 /etc/nginx/.htpasswd
+          sudo rm -f /etc/nginx/sites-enabled/default
+          sudo tee /etc/nginx/conf.d/nova-preview.conf >/dev/null <<'NGINX'
+          map $http_upgrade $connection_upgrade {
+            default upgrade;
+            '' close;
+          }
+          server {
+            listen 6081;
+            server_name _;
+            server_tokens off;
+            auth_basic "NOVA OS preview";
+            auth_basic_user_file /etc/nginx/.htpasswd;
+            location / {
+              proxy_pass http://127.0.0.1:6080;
+              proxy_http_version 1.1;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection $connection_upgrade;
+              proxy_set_header Host $host;
+              proxy_read_timeout 3600s;
+              proxy_send_timeout 3600s;
+            }
+          }
+          NGINX
+          sudo nginx -t
+          sudo systemctl restart nginx
+          curl -fsS --user "nova:$NOVA_PREVIEW_PASSWORD" http://127.0.0.1:6081/vnc.html >/dev/null
+          echo "Browser gateway authentication is enabled."
+
+      - name: Install Cloudflare Tunnel client
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 4 \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb \
+            -o "$RUNNER_TEMP/cloudflared-linux-amd64.deb"
+          sudo dpkg -i "$RUNNER_TEMP/cloudflared-linux-amd64.deb"
+          cloudflared --version
+
+      - name: Publish protected noVNC preview through Cloudflare Quick Tunnel
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUBLIC_HOST=""
+          for tunnel_attempt in 1 2 3 4; do
+            LOG="/tmp/nova-cloudflared-$tunnel_attempt.log"
+            echo "Starting Cloudflare Quick Tunnel (attempt $tunnel_attempt/4)."
+            cloudflared tunnel --no-autoupdate --url http://127.0.0.1:6081 >"$LOG" 2>&1 &
+            echo $! >/tmp/nova-cloudflared.pid
+            for attempt in $(seq 1 45); do
+              PUBLIC_HOST=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" | head -1 || true)
+              [[ -n "$PUBLIC_HOST" ]] && break
+              kill -0 "$(cat /tmp/nova-cloudflared.pid)" 2>/dev/null || break
+              sleep 2
+            done
+            [[ -n "$PUBLIC_HOST" ]] && break
+            cat "$LOG"
+            kill -INT "$(cat /tmp/nova-cloudflared.pid)" 2>/dev/null || true
+            wait "$(cat /tmp/nova-cloudflared.pid)" 2>/dev/null || true
+            if (( tunnel_attempt < 4 )); then sleep $((tunnel_attempt * 15)); fi
+          done
+          [[ -n "$PUBLIC_HOST" ]] || {
+            cat /tmp/nova-cloudflared-*.log
+            echo "::error::Cloudflare Quick Tunnel did not provide a public URL."
+            exit 1
+          }
+
+          PUBLIC_URL="$PUBLIC_HOST/vnc.html?autoconnect=true&resize=scale&path=websockify"
+          echo "NOVA_PREVIEW_URL=$PUBLIC_URL" >> "$GITHUB_ENV"
+
+          READY=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --location --max-time 20 \
+              --user "nova:$NOVA_PREVIEW_PASSWORD" "$PUBLIC_HOST/vnc.html" -o /dev/null; then
+              READY=1
+              break
+            fi
+            echo "Waiting for Cloudflare public route ($attempt/60)..."
+            sleep 3
+          done
+          [[ "$READY" == "1" ]] || {
+            cat /tmp/nova-cloudflared-*.log
+            echo "::error::Protected public noVNC route did not become ready."
+            exit 1
+          }
+
+          {
+            echo "## NOVA OS live VM preview"
+            echo ""
+            echo "**Open the protected desktop:** [$PUBLIC_URL]($PUBLIC_URL)"
+            echo ""
+            echo "- Browser username: `nova`"
+            echo "- Browser password: repository secret `NOVA_PREVIEW_PASSWORD`"
+            echo "- Guest RAM: $RAM_MB MiB"
+            echo "- Guest CPU: $CPU_CORES vCPU(s)"
+            echo "- Virtual disk: $DISK_GB GiB (sparse, disposable)"
+            echo "- Session duration: $SESSION_MINUTES minutes"
+            echo "- Acceleration: $(if [[ -e /dev/kvm ]]; then echo KVM; else echo TCG; fi)"
+            echo ""
+            echo "The URL is temporary. The runner VM is destroyed when this job ends."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=NOVA OS preview::$PUBLIC_URL"
+          echo "Protected NOVA desktop is ready."
+
+      - name: Keep NOVA VM session alive and monitor services
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "NOVA OS preview is available for $SESSION_MINUTES minutes."
+          for ((minute=1; minute<=SESSION_MINUTES; minute++)); do
+            for pidfile in /tmp/nova-qemu.pid /tmp/nova-websockify.pid /tmp/nova-cloudflared.pid; do
+              [[ -s "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null || {
+                echo "::error::A preview service stopped: $pidfile"
+                exit 1
+              }
+            done
+            sudo systemctl is-active --quiet nginx || { echo "::error::Nginx preview gateway stopped."; exit 1; }
+            sleep 60
+            if (( minute % 5 == 0 )); then
+              curl -fsS --max-time 10 --user "nova:$NOVA_PREVIEW_PASSWORD" http://127.0.0.1:6081/vnc.html >/dev/null
+              echo "NOVA preview healthy: $minute/$SESSION_MINUTES minutes"
+            fi
+          done
+
+      - name: Stop QEMU cleanly
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [[ -s /tmp/nova-qemu.pid ]] && kill -0 "$(cat /tmp/nova-qemu.pid)" 2>/dev/null; then
+            kill -INT "$(cat /tmp/nova-qemu.pid)"
+            for attempt in $(seq 1 20); do
+              kill -0 "$(cat /tmp/nova-qemu.pid)" 2>/dev/null || break
+              sleep 1
+            done
+            kill -TERM "$(cat /tmp/nova-qemu.pid)" 2>/dev/null || true
+          fi
+
+      - name: Upload preview diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-preview-diagnostics
+          path: |
+            /tmp/nova-qemu.log
+            /tmp/nova-websockify.log
+            /tmp/nova-cloudflared-*.log
+          if-no-files-found: ignore
+          retention-days: 3
