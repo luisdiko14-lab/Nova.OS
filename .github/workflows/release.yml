@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Release tag to create (example: v0.1.0-alpha1)
+        description: 'Release tag to create (example: v0.1.0-alpha1)'
         type: string
         required: true
         default: "v0.1.0-alpha1"
