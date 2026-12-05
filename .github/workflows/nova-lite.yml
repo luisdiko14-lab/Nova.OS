@@ -15,8 +15,8 @@ on:
         options: ["60", "120", "240"]
         default: "240"
       preview_password:
-        description: "VNC password (minimum 8 characters; use a unique password)"
-        required: false
+        description: "Required VNC password (minimum 8 characters; use a unique password)"
+        required: true
         type: string
 
 permissions:
@@ -130,9 +130,18 @@ jobs:
           name: nova-lite-iso-and-logs
           path: preview
 
+      - name: Restore VNC preview APT package cache
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: nova-lite-preview-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-lite.yml') }}
+          restore-keys: |
+            nova-lite-preview-apt-${{ runner.os }}-
+
       - name: Install QEMU, noVNC and websockify
         run: |
           set -euo pipefail
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/keep-cache >/dev/null
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             qemu-system-x86 novnc websockify python3
@@ -156,7 +165,11 @@ jobs:
             echo "::add-mask::$VNC_PASSWORD"
           fi
           if [[ ${#VNC_PASSWORD} -lt 8 ]]; then
-            echo "::error::Set repository Actions secret NOVA_PREVIEW_PASSWORD to at least 8 characters before starting a VNC preview."
+            if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+              echo "::warning::VNC preview skipped: add the NOVA_PREVIEW_PASSWORD Actions secret, or run this workflow manually and enter the required preview_password input."
+              exit 0
+            fi
+            echo "::error::Enter preview_password in the workflow dispatcher (minimum 8 characters), or configure the NOVA_PREVIEW_PASSWORD Actions secret."
             exit 1
           fi
           VNC_PASSWORD="${VNC_PASSWORD:0:8}"
