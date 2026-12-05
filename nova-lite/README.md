@@ -4,11 +4,15 @@ A tiny, independent x86 PC operating-system demo built from scratch in freestand
 
 ## Features
 - Custom GRUB boot menu with NOVA-Lite branding
-- Animated text-mode startup sequence
+- Animated startup sequence and branded GRUB boot menu
+- Guided NOVA-Lite setup preview: language, region, keyboard, network, disk and local account screens
+- Touch-friendly pointer navigation: taps in noVNC are handled as mouse clicks through the PS/2 mouse interface
 - Minimal desktop
 - Built-in Notepad (type, Enter, Backspace)
 - Quick menu (Escape): Notepad, Desktop, Restart
-- Keyboard-driven interface
+- Keyboard and pointer-driven interface
+
+> The setup wizard is a preview only. This freestanding demo does not yet contain storage, network, or touchscreen hardware drivers, and it does not partition or install to a real disk. Touch input in the browser preview is translated by noVNC into pointer clicks.
 - QEMU boot test and downloadable ISO
 
 ## Controls
