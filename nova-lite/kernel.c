@@ -125,6 +125,7 @@ static void quick_menu(void) {
     at(24,14,ATTR(RED,DARK),"  R   Restart NOVA-Lite");
     at(24,16,ATTR(GRAY,DARK),"  ESC Close menu");
 }
+static void notepad(void);
 static int same(const char *a, const char *b) {
     while (*a && *b && *a == *b) { a++; b++; }
     return *a == 0 && *b == 0;
