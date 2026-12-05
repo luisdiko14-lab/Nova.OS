@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout NOVA OS branch/ref
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
 
