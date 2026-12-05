@@ -215,8 +215,7 @@ jobs:
 
           TUNNEL_URL=""
           for attempt in $(seq 1 60); do
-            TUNNEL_URL="$(grep -Eo 'https://[[:alnum:]-]+[.]trycloudflare[.]com' \\
-              /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
+            TUNNEL_URL="$(grep -Eho 'https://[[:alnum:]-]+[.]trycloudflare[.]com' /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log 2>/dev/null | head -n1 || true)"
             [[ -n "$TUNNEL_URL" ]] && break
             kill -0 "$TUNNEL_PID" 2>/dev/null || {
               cat /tmp/nova-lite-cloudflared.log /tmp/nova-lite-cloudflared-stdout.log || true
