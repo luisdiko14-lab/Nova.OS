@@ -55,7 +55,7 @@ GitHub-hosted runners have finite CPU, RAM, disk and job-duration limits. A sele
 
 ### ISO release
 
-Create a tag such as `v0.1.0-alpha1`, or manually run **NOVA OS · Build ISO & Publish Release** and supply a release tag. The workflow builds and validates the ISO, generates `SHA256SUMS`, and attaches both files to a GitHub prerelease.
+Every successful `main` ISO build automatically produces a **Nightly prerelease** using the exact ISO artifact from that run. It includes the ISO, `SHA256SUMS`, and release notes. For a named version, create a tag such as `v0.1.0-alpha1`, or manually run **NOVA OS · Build ISO & Publish Release** and supply a release tag. That versioned workflow builds and validates the ISO, generates `SHA256SUMS`, and publishes both files to a GitHub prerelease.
 
 ## Architecture
 
