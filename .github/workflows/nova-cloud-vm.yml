@@ -47,8 +47,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - name: Checkout NOVA OS
+      - name: Checkout NOVA OS branch/ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Cache APT package archives
         uses: actions/cache@v4
@@ -114,9 +116,6 @@ jobs:
       SESSION_MINUTES: ${{ inputs.session_minutes || '60' }}
       NOVA_PREVIEW_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
     steps:
-      - name: Checkout NOVA OS
-        uses: actions/checkout@v4
-
       - name: Download NOVA ISO
         uses: actions/download-artifact@v4
         with:
