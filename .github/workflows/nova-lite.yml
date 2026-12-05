@@ -12,8 +12,8 @@ on:
         description: "How long to keep the NOVA-Lite VNC preview online"
         required: true
         type: choice
-        options: ["15", "30", "60", "120"]
-        default: "60"
+        options: ["60", "120", "240"]
+        default: "240"
 
 permissions:
   contents: read
@@ -117,9 +117,8 @@ jobs:
   vnc-preview:
     name: Launch NOVA-Lite VNC + Cloudflare preview
     needs: build-and-boot
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 130
+    timeout-minutes: 270
     steps:
       - name: Download verified NOVA-Lite ISO
         uses: actions/download-artifact@v4
@@ -146,7 +145,7 @@ jobs:
       - name: Start NOVA-Lite in QEMU and publish protected VNC
         env:
           VNC_PASSWORD: ${{ secrets.NOVA_PREVIEW_PASSWORD }}
-          PREVIEW_MINUTES: ${{ inputs.preview_minutes || '60' }}
+          PREVIEW_MINUTES: ${{ inputs.preview_minutes || '240' }}
         run: |
           set -euo pipefail
           if [[ ${#VNC_PASSWORD} -lt 8 ]]; then
