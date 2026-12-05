@@ -40,7 +40,7 @@ The output is written to `dist/NOVA-OS-<version>-amd64.iso`.
 
 ### Build and live VM preview
 
-Open **Actions → NOVA OS · Build & Cloud VM Preview → Run workflow**. Choose guest RAM, vCPU count, virtual disk size and session duration.
+Open **Actions → NOVA OS · Build & Cloud VM Preview → Run workflow**. Choose guest RAM, vCPU count, virtual disk size and session duration. A normal push to `main` builds the ISO artifact; manually dispatching the workflow also starts the browser-accessible VM.
 
 The preview workflow:
 - Builds the live ISO.
