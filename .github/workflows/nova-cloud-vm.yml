@@ -39,7 +39,7 @@ permissions:
 
 concurrency:
   group: nova-os-cloud-vm-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-iso:
