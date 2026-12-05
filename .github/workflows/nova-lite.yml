@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nova-lite-qemu-${{ github.ref }}
+  group: nova-lite-qemu-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
