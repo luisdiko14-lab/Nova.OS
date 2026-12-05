@@ -1,0 +1,4 @@
+# Override live-build's generated backend list: NOVA uses systemd exclusively.
+live-boot
+live-config
+live-config-systemd

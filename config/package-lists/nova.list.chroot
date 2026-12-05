@@ -1,8 +1,5 @@
 # NOVA OS live-preview package set for Debian 13 (Trixie), amd64.
 linux-image-amd64
-live-boot
-live-config
-live-config-systemd
 systemd-sysv
 systemd-zram-generator
 kwin-wayland
