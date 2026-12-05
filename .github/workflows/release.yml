@@ -180,12 +180,13 @@ jobs:
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || 1 }}
         run: |
           set -euo pipefail
           SOURCE_ISO="dist/NOVA-OS-preview-amd64.iso"
           test -s "$SOURCE_ISO"
           file "$SOURCE_ISO" | grep -Eiq 'ISO 9660|bootable'
-          TAG="nightly-${SOURCE_RUN_NUMBER}-a${GITHUB_RUN_ATTEMPT}"
+          TAG="nightly-${SOURCE_RUN_NUMBER}-a${SOURCE_RUN_ATTEMPT}"
           ISO="NOVA-OS-$TAG-amd64.iso"
           mv "$SOURCE_ISO" "dist/$ISO"
           (
