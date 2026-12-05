@@ -24,7 +24,8 @@ On a Debian/Ubuntu build host, install the build dependencies:
 ```bash
 sudo apt-get update
 sudo apt-get install -y live-build debootstrap xorriso squashfs-tools \
-  grub-pc-bin grub-efi-amd64-bin cmake ninja-build g++ \
+  isolinux syslinux-common syslinux-utils cpio \
+  grub-pc-bin grub-efi-amd64-bin cmake ninja-build g++ python3 \
   qt6-base-dev qt6-declarative-dev
 ```
 
