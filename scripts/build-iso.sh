@@ -35,7 +35,6 @@ echo "Configuring Debian 13 (Trixie) amd64 hybrid live media..."
   --distribution trixie \
   --architectures amd64 \
   --binary-images iso-hybrid \
-  --bootloaders "grub-efi,grub-pc" \
   --archive-areas "main contrib non-free non-free-firmware" \
   --apt-recommends true \
   --firmware-binary true \
