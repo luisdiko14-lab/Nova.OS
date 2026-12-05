@@ -46,7 +46,7 @@ jobs:
       - name: Cache APT packages
         uses: actions/cache@v4
         with:
-          path: /var/cache/apt/archives
+          path: /var/cache/apt/archives/*.deb
           key: nova-lite-apt-${{ runner.os }}-${{ hashFiles('.github/workflows/nova-lite.yml', 'nova-lite/Makefile') }}
           restore-keys: |
             nova-lite-apt-${{ runner.os }}-
@@ -134,7 +134,7 @@ jobs:
       - name: Restore VNC preview APT package cache
         uses: actions/cache@v4
         with:
-          path: /var/cache/apt/archives
+          path: /var/cache/apt/archives/*.deb
           key: nova-lite-preview-apt-${{ runner.os }}-v1
           restore-keys: |
             nova-lite-preview-apt-${{ runner.os }}-
