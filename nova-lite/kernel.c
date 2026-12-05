@@ -142,16 +142,123 @@ static void notepad(void) {
         else if(c>=32 && c<=126 && note_len<sizeof(note)-1) { note[note_len++]=(char)c; put((char)c); }
     }
 }
+/* PS/2 mouse input: noVNC touch taps are forwarded as pointer clicks. */
+static int mouse_x=40, mouse_y=12;
+static uint8_t mouse_packet[3], mouse_buttons=0;
+static unsigned mouse_cycle=0;
+static int mouse_click=0;
+static void mouse_write(uint8_t v) {
+    for(unsigned i=0;i<100000 && (inb(0x64)&2);i++) {}
+    outb(0x64,0xD4);
+    for(unsigned i=0;i<100000 && (inb(0x64)&2);i++) {}
+    outb(0x60,v);
+}
+static void mouse_init(void) {
+    for(unsigned i=0;i<100000 && (inb(0x64)&2);i++) {}
+    outb(0x64,0xA8);
+    mouse_write(0xF6);
+    for(unsigned i=0;i<100000;i++) if(inb(0x64)&1) (void)inb(0x60);
+    mouse_write(0xF4);
+    for(unsigned i=0;i<100000;i++) if(inb(0x64)&1) (void)inb(0x60);
+}
+static void mouse_poll(void) {
+    while(inb(0x64)&1) {
+        uint8_t status=inb(0x64), v=inb(0x60);
+        if(!(status&0x20)) continue;
+        if(mouse_cycle==0 && !(v&8)) continue;
+        mouse_packet[mouse_cycle++]=v;
+        if(mouse_cycle==3) {
+            mouse_cycle=0;
+            mouse_x+=(int)(int8_t)mouse_packet[1]/4;
+            mouse_y-=(int)(int8_t)mouse_packet[2]/4;
+            if(mouse_x<0)mouse_x=0;
+            if(mouse_x>79)mouse_x=79;
+            if(mouse_y<0)mouse_y=0;
+            if(mouse_y>24)mouse_y=24;
+            uint8_t now=mouse_packet[0]&7;
+            if((now&1)&&!(mouse_buttons&1)) mouse_click=1;
+            mouse_buttons=now;
+        }
+    }
+}
+static int take_click(void) {
+    mouse_poll();
+    if(!mouse_click)return 0;
+    mouse_click=0;
+    return 1;
+}
+static void installer_page(unsigned p) {
+    clear(ATTR(WHITE,BLUE)); bar(0,ATTR(WHITE,DARK));
+    at(2,0,ATTR(CYAN,DARK),"NOVA-Lite Setup");
+    at(60,0,ATTR(GRAY,DARK),"TOUCH / CLICK");
+    center(3,ATTR(WHITE,BLUE),"Welcome to NOVA-Lite");
+    center(5,ATTR(CYAN,BLUE),"A small OS experience");
+    if(p==0) {
+        center(10,ATTR(WHITE,BLUE),"+------------------------------------------+");
+        center(11,ATTR(WHITE,BLUE),"|             INSTALL NOVA-LITE            |");
+        center(12,ATTR(WHITE,BLUE),"|       Start the guided setup preview     |");
+        center(13,ATTR(WHITE,BLUE),"+------------------------------------------+");
+    } else {
+        at(12,8,ATTR(WHITE,BLUE),"Setup preview - no disk changes are made");
+        if(p==1) {
+            at(16,11,ATTR(CYAN,BLUE),"Language: English");
+            at(16,13,ATTR(CYAN,BLUE),"Region / timezone: Default");
+            at(16,15,ATTR(CYAN,BLUE),"Keyboard: US (preview)");
+        } else if(p==2) {
+            at(16,11,ATTR(CYAN,BLUE),"Network: Ethernet / Wi-Fi (preview)");
+            at(16,13,ATTR(CYAN,BLUE),"Disk: Automatic / Manual (simulated)");
+            at(16,15,ATTR(CYAN,BLUE),"User account: Local account (preview)");
+        } else if(p==3) {
+            at(16,11,ATTR(GREEN,BLUE),"Ready to install NOVA-Lite");
+            at(16,13,ATTR(WHITE,BLUE),"This installation is simulated.");
+            at(16,15,ATTR(WHITE,BLUE),"No disk is partitioned or formatted.");
+        } else {
+            at(16,11,ATTR(GREEN,BLUE),"Setup preview complete!");
+            at(16,13,ATTR(WHITE,BLUE),"Select FINISH to open the desktop.");
+        }
+    }
+    at(20,20,ATTR(WHITE,DARK),"< BACK");
+    at(52,20,ATTR(WHITE,DARK),"NEXT / FINISH >");
+    at(2,24,ATTR(WHITE,DARK),"Tap the bottom buttons or press B / N / Enter.");
+}
+static void installer(void) {
+    unsigned p=0;
+    for(;;) {
+        installer_page(p);
+        for(;;) {
+            mouse_poll();
+            int c=key();
+            if(take_click() && mouse_y>=19) {
+                if(mouse_x<40 && p>0) p--;
+                else if(p<4) p++;
+                else return;
+                break;
+            }
+            if(c==27 || c=='d' || c=='D') return;
+            if(c=='n'||c=='N'||c==' '||c=='\n') { if(p<4)p++; else return; break; }
+            if(c=='b'||c=='B') { if(p>0)p--; break; }
+            __asm__ volatile("pause");
+        }
+    }
+}
+
 void kernel_main(uint32_t magic, uint32_t mbi) {
     (void)mbi;
     serial_init();
     serial("NOVA-Lite: kernel entry\r\n");
     if(magic!=0x36d76289) serial("NOVA-Lite: warning - unexpected multiboot2 magic\r\n");
+    mouse_init();
     boot_animation();
+    installer();
     desktop();
     serial("NOVA-Lite desktop ready\r\n");
     for(;;) {
+        mouse_poll();
         int c=key();
+        if(take_click()) {
+            if(mouse_y>=12 && mouse_y<=17 && mouse_x>=24 && mouse_x<=48) { notepad(); desktop(); continue; }
+            if(mouse_y>=23) { quick_menu(); continue; }
+        }
         if(c<0) { __asm__ volatile("pause"); continue; }
         if(c=='n'||c=='N') { notepad(); desktop(); }
         else if(c==27) {
