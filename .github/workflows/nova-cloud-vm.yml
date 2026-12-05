@@ -10,11 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       ram_mb:
-        description: Guest RAM (MB). The job checks actual runner memory.
+        description: Guest RAM (MB). Default is 12 GiB; runner capacity is checked before launch.
         type: choice
         required: true
-        default: "3072"
-        options: ["2048", "3072", "4096", "5120"]
+        default: "12288"
+        options: ["12288", "14336"]
       cpu_cores:
         description: Guest virtual CPU cores (may be overcommitted)
         type: choice
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      RAM_MB: ${{ inputs.ram_mb || '3072' }}
+      RAM_MB: ${{ inputs.ram_mb || '12288' }}
       CPU_CORES: ${{ inputs.cpu_cores || '2' }}
       DISK_GB: ${{ inputs.disk_gb || '40' }}
       SESSION_MINUTES: ${{ inputs.session_minutes || '60' }}
@@ -135,7 +135,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RAM_MB" =~ ^(2048|3072|4096|5120)$ ]] || { echo "::error::Invalid RAM selection"; exit 1; }
+          [[ "$RAM_MB" =~ ^(12288|14336)$ ]] || { echo "::error::Invalid RAM selection"; exit 1; }
           [[ "$CPU_CORES" =~ ^(1|2|4)$ ]] || { echo "::error::Invalid CPU selection"; exit 1; }
           [[ "$DISK_GB" =~ ^(40|64|80|128)$ ]] || { echo "::error::Invalid disk selection"; exit 1; }
           [[ "$SESSION_MINUTES" =~ ^(30|60|120|240)$ ]] || { echo "::error::Invalid session duration"; exit 1; }
